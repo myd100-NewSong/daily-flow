@@ -47,6 +47,7 @@
       <label class="flex items-center gap-2"><input type="checkbox" id="dslr" checked style="width:auto"> DSLR 품질 · 리얼포토 스타일 <span class="text-xs text-slate-400">(기본 ON)</span></label>
       <label class="flex items-center gap-2"><input type="checkbox" id="anat" checked style="width:auto"> 해부학 보정: 얼굴·몸 왜곡 방지 <span class="text-xs text-slate-400">(기본 ON)</span></label>
       <label class="flex items-center gap-2"><input type="checkbox" id="hand" checked style="width:auto"> 손가락 개수 보정: 손잡기 등 두 사람 손 명확하게 <span class="text-xs text-slate-400">(기본 ON)</span></label>
+      <label class="flex items-center gap-2"><input type="checkbox" id="fsafe" checked style="width:auto"> Flow 정책 필터 대비: 오탐 가능 단어 자동 순화 <span class="text-xs text-slate-400">(기본 ON)</span></label>
       <label class="flex items-center gap-2"><input type="checkbox" id="light" checked style="width:auto"> 자연광 + 보조광 <span class="text-xs text-slate-400">(기본 ON)</span></label>
     </div>
     <div id="caution" class="text-xs text-amber-300"></div>
@@ -136,10 +137,10 @@ async function generate(){
     `Preserve the exact composition, hand anatomy and objects from the previous image. Refine to ${Q}, ${L}. ${ST} ${LT} ${AN} ${HD} ${SAFE}`]}
   ];
   const names=['Step 1 - Create the space and background','Step 2 - Place key materials','Step 3 - Expressing details and adding special effects'];
-  $('out').innerHTML='<a class="btn block text-center" href="https://flow.google.com" target="_blank" rel="noopener">🎬 Flow 열기 (새 탭) — 아래 Step 1→2→3 순서로 복사해 붙여넣으세요</a>'+cuts.map(cu=>`<div class="card p-4 space-y-3"><div class="font-bold text-amber-400">${cu.t}</div>`+cu.s.map((s,i)=>`<div><div class="flex justify-between items-center mb-1"><span class="text-xs text-slate-400">${names[i]}</span><button class="btn2" onclick="cp(this)">복사</button></div><textarea rows="5" readonly>${s.replace(/</g,'&lt;')}</textarea></div>`).join('')+'</div>').join('')
+  $('out').innerHTML='<a class="btn block text-center" href="https://flow.google.com" target="_blank" rel="noopener">🎬 Flow 열기 (새 탭) — 아래 Step 1→2→3 순서로 복사해 붙여넣으세요</a>'+cuts.map(cu=>`<div class="card p-4 space-y-3"><div class="font-bold text-amber-400">${cu.t}</div>`+cu.s.map((s,i)=>`${stepCard(names[i],s)}`).join('')+'</div>').join('')
    +`<div class="card p-3 text-xs text-slate-400">번역된 장면: ${sc.replace(/</g,'&lt;')}</div>`;
 }
-function cp(b){navigator.clipboard.writeText(b.parentElement.nextElementSibling.value).then(()=>toast('복사되었습니다'))}
+function cp(b){navigator.clipboard.writeText(b.closest('[data-lv]').querySelector('textarea').value).then(()=>toast('복사되었습니다'))}
 
 async function gfetch(m,key,body){
   const c=new AbortController(),t=setTimeout(()=>c.abort(),30000);
@@ -162,6 +163,59 @@ async function pickModels(key){
   out.push('gemini-2.5-flash','gemini-2.5-pro');
   return [...new Set(out)].slice(0,4);
 }
+
+/* Flow 정책 필터 오탐 방지용 단어 순화 */
+function tidy(t){return String(t).replace(/\.{2,}/g,'.').replace(/\s+\./g,'.').replace(/\s{2,}/g,' ').trim()}
+function fsBase(t){
+  return String(t).replace(/\bholding (the|a) (knife|knives|blade|cleaver)( in (his|her|their) (right|left) hand)?/gi,'preparing the ingredients')
+    .replace(/\b(chops|chopping|chop)\b/gi,m=>({chops:'prepares',chopping:'preparing',chop:'prepare'})[m.toLowerCase()])
+    .replace(/\b(knives|knife|blade|cleaver|machete|axe)\b/gi,'kitchen tool')
+    .replace(/\b(gun|pistol|rifle|weapon|sword)s?\b/gi,'prop')
+    .replace(/\byoung adult\b/gi,'adult').replace(/\b(young|teen|teenage|teenager|girl|boy|kid|kids)\b/gi,m=>/^girl$/i.test(m)?'woman':/^boy$/i.test(m)?'man':'adult')
+    .replace(/\bblood(y)?\b/gi,'red sauce')
+    .replace(/\ba adult\b/gi,m=>m[0]=='A'?'An adult':'an adult')
+    .replace(/no recognizable real people\.?/gi,'All people are generic anonymous adults.')
+    .replace(/with no stretched, twisted, merged or extra limbs/gi,'with the correct number of limbs');
+}
+function fs(t){t=String(t);if($('fsafe').checked)t=fsBase(t);return tidy(t)}
+function fsStrong(t){
+  t=fsBase(t)
+    .replace(/Perfect anatomy:[^.]*\./gi,'Natural anatomy.')
+    .replace(/Hand anatomy is critical:[^.]*\.(?: When[^.]*\.)?/gi,'Natural hands with five fingers each.')
+    .replace(/\b(east |south |southeast )?(asian|korean|chinese|japanese|african|african-american|caucasian|hispanic|latino|latina|european|indian|arab|middle eastern)\s+(couple|man|woman|men|women|people|person|family|adults?)/gi,'$3')
+    .replace(/\bin their (20s|30s|40s|50s|60s)\b/gi,'').replace(/\b(middle-aged|elderly|senior|older)\b/gi,'adult')
+    .replace(/\b(couple|lovers)\b/gi,'two adults').replace(/\bromantic\b/gi,'warm').replace(/\bkiss(ing|es)?\b/gi,'smile')
+    .replace(/\b(an? )?adult two adults\b/gi,'two adults')
+    .replace(/realistic skin pores,?\s*/gi,'').replace(/\b(sweat|tears|crying)\b/gi,'');
+  return tidy(t);
+}
+function fsMin(t){
+  const parts=fsStrong(t).split(/(?<=\.)\s+/).filter(x=>!/^(Professional DSLR|Lit by|Natural anatomy|Natural hands|No logos|Leave clean|Refine to|All people)/i.test(x));
+  let o=parts.slice(0,3).join(' ').slice(0,600);
+  return tidy(o+' Realistic photo, soft natural light, no logos or text.');
+}
+function stepCard(name,text){
+  const id='sc'+Math.random().toString(36).slice(2,8);
+  return `<div id="${id}" data-lv="1"><div class="flex justify-between items-center mb-1 gap-2"><span class="text-xs text-slate-400">${name}</span><span class="flex gap-1"><button class="btn2" onclick="cp(this)">복사</button><button class="btn2" onclick="fixPrompt('${id}')">⚠️ 정책 오류 시 수정</button></span></div><textarea rows="5">${fs(text).replace(/</g,'&lt;')}</textarea><div class="fixlog text-xs text-amber-300 mt-1"></div></div>`;
+}
+async function fixPrompt(id){
+  const el=$(id),ta=el.querySelector('textarea'),log=el.querySelector('.fixlog');
+  if(!el.dataset.orig)el.dataset.orig=ta.value;
+  const lv=Math.min(3,Number(el.dataset.lv)+1);el.dataset.lv=lv;
+  const orig=el.dataset.orig,key=localStorage.getItem('gkey');
+  let out='',how='규칙 기반';
+  if(key){
+    try{
+      log.textContent='🛠️ AI가 수정 중... (최대 30초)';
+      const j=await gjson(key,'An image-generation prompt was rejected by Google Flow with "This generation may violate Google policies". Rewrite it so it is much less likely to trigger safety filters while keeping the same scene, camera, composition and its role in a multi-step series (keep its opening phrase such as "Keep the exact", "Preserve the exact" or "Create a" unchanged). Neutralize anything risky: knives or tools that look like weapons, violence, blood, minors or age/youth words, ethnicity or nationality labels, references to real people or celebrities, body-damage words, romantic or intimate wording, brand names, readable text. Use anonymous adult people and plain everyday wording. Strictness level '+(lv-1)+' of 2 (level 2: remove people descriptors except the count and clothing colors and simplify the actions). Return STRICT JSON {"prompt":"..."}. Original prompt: '+orig);
+      if(j&&j.prompt){out=j.prompt;how='Gemini AI'}
+    }catch(e){}
+  }
+  if(!out)out=lv==2?fsStrong(orig):fsMin(orig);
+  ta.value=tidy(out);
+  log.innerHTML='🛠️ 수정 '+(lv-1)+'단계('+how+') 적용됨 — Flow에 다시 넣어 보세요. 또 실패하면 한 번 더 누르면 더 단순해집니다. <button class="underline" onclick="fixRestore(\''+id+'\')">원본으로 되돌리기</button>';
+}
+function fixRestore(id){const el=$(id);el.querySelector('textarea').value=el.dataset.orig;el.dataset.lv=1;el.querySelector('.fixlog').textContent='원본으로 되돌렸습니다.'}
 /* 제목·키워드 */
 const CK=[
  "business,office,teamwork,meeting,professional,workplace,colleagues,collaboration,corporate,communication",
@@ -272,6 +326,7 @@ function rLoad(f){
     cv.width=im.naturalWidth*sc;cv.height=im.naturalHeight*sc;cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
     rImg=cv.toDataURL('image/jpeg',.85).split(',')[1];
     $('rprev').src=e.target.result;$('rbox').classList.remove('hidden');$('rout').innerHTML='';$('rstat').textContent='';
+    if(localStorage.getItem('gkey'))rRun();
   };im.src=e.target.result};
   rd.readAsDataURL(f);
 }
@@ -292,7 +347,7 @@ async function rRun(){
   if(!key){$('rstat').innerHTML='<span class="text-amber-300">Reverse Prompting에는 Gemini API 키가 필요합니다. 우측 상단 [⚙️ API 키]에서 저장해 주세요.</span>';return}
   btn.disabled=true;btn.textContent='🔍 분석 중...';$('rout').innerHTML='';
   try{
-    const j=await gjson(key,'Analyze this reference stock photo so a similar new image can be recreated. Ignore any brand logos or readable text (treat them as blank). Return STRICT JSON: {"background":"English description of the environment and setting only, no people","subjects":"English description of the people (count, apparent age range, clothing, expressions) and key objects","action":"what they are doing and their pose, including exactly how hands are placed","mood":"mood and color tone","lens":"35 or 85 (85 if shallow depth of field with blurred background, else 35)","copy_space":"left, right or none (side with clean empty space)","hands_touching":boolean (people holding hands or touching)}',rImg);
+    const j=await gjson(key,'Analyze this reference stock photo so a similar new image can be recreated. Ignore any brand logos or readable text (treat them as blank). Return STRICT JSON: {"background_ko":"한국어로 배경과 장소를 2문장으로 설명","situation_ko":"한국어로 인물과 상황(누가 어디서 무엇을 하는지)을 2~3문장으로 설명","mood_ko":"한국어로 분위기와 빛을 1문장으로 설명","background":"English description of the environment and setting only, no people","subjects":"English description of the people (count, apparent age range, clothing, expressions) and key objects","action":"what they are doing and their pose, including exactly how hands are placed","mood":"mood and color tone","lens":"35 or 85 (85 if shallow depth of field with blurred background, else 35)","copy_space":"left, right or none (side with clean empty space)","hands_touching":boolean (people holding hands or touching)}',rImg);
     const note=$('rnote').value.trim()?await toEn($('rnote').value.trim()):'';
     const lens=String(j.lens)=='85'?'85':'35',cp=['left','right','none'].includes(j.copy_space)?j.copy_space:'none';
     const L=lens=='85'?'shot on an 85mm lens at f/1.8 with shallow depth of field, the faces and both hands of every person in razor-sharp focus, softly blurred background':'shot on a 35mm lens with pin-sharp focus from foreground to background';
@@ -310,8 +365,8 @@ async function rRun(){
       `Preserve the exact composition, people placement, faces and hands from the previous image. Refine to ${Q}, ${L}. ${ST} ${LT} ${AN} ${HD} ${SAFE}`
     ];
     const names=['Step 1 - Create the space and background','Step 2 - Place key materials','Step 3 - Expressing details and adding special effects'];
-    $('rout').innerHTML='<a class="btn block text-center" href="https://flow.google.com" target="_blank" rel="noopener">🎬 Flow 열기 (새 탭)</a><div class="card p-4 space-y-3"><div class="text-xs text-slate-400">감지: 렌즈 '+lens+'mm · 카피스페이스 '+cp+(j.hands_touching?' · 손 접촉 장면':'')+'</div>'+steps.map((t,i)=>`<div><div class="flex justify-between items-center mb-1"><span class="text-xs text-slate-400">${names[i]}</span><button class="btn2" onclick="cp(this)">복사</button></div><textarea rows="5" readonly>${t.replace(/</g,'&lt;')}</textarea></div>`).join('')+'</div>';
-    $('rstat').textContent='✅ 완료 (렌즈·카피스페이스는 이미지에서 감지한 값이며, DSLR·조명·해부학 옵션은 프롬프트 탭의 체크 상태를 따릅니다)';
+    $('rout').innerHTML=(()=>{const e=x=>String(x||'').replace(/</g,'&lt;');return '<div class="card p-4 space-y-2 text-sm"><div class="font-bold text-amber-400">🖼️ 이미지 분석</div><div><span class="text-slate-400">배경:</span> '+e(j.background_ko||j.background)+'</div><div><span class="text-slate-400">상황:</span> '+e(j.situation_ko||(j.subjects+' '+j.action))+'</div><div><span class="text-slate-400">분위기·빛:</span> '+e(j.mood_ko||j.mood)+'</div></div>'})()+'<a class="btn block text-center" href="https://flow.google.com" target="_blank" rel="noopener">🎬 Flow 열기 (새 탭)</a><div class="card p-4 space-y-3"><div class="text-xs text-slate-400">감지: 렌즈 '+lens+'mm · 카피스페이스 '+cp+(j.hands_touching?' · 손 접촉 장면':'')+'</div>'+steps.map((t,i)=>`${stepCard(names[i],t)}`).join('')+'</div>';
+    $('rstat').textContent='✅ 완료. Flow에서 "정책을 위반할 수 있습니다" 오류가 나면 해당 Step의 [⚠️ 정책 오류 시 수정]을 누르세요.';
   }catch(e){$('rstat').innerHTML='<span class="text-rose-400">분석 실패: '+String(e.message).replace(/</g,'&lt;')+'</span>'}
   btn.disabled=false;btn.textContent='🔍 Reverse Prompting 실행';
 }
