@@ -21,6 +21,8 @@
   <div><h1 class="text-xl font-bold">Daily Flow Studio <span class="text-amber-400 text-sm">v0.1</span></h1>
   <p class="text-xs text-slate-400">현대 일상 어도비 스톡 · Google Flow 3단계 프롬프트</p></div>
   <div class="flex gap-2">
+    <button class="btn2" onclick="tab(1)">프롬프트</button>
+    <button class="btn2" onclick="tab(2)">Reverse Prompting</button>
     <a class="btn2" href="https://flow.google.com" target="_blank" rel="noopener">🎬 Flow 열기</a>
     <button class="btn2" onclick="setKey()">⚙️ API 키</button>
   </div>
@@ -57,6 +59,23 @@
   <section id="meta" class="hidden lg:col-span-12 card p-4 space-y-3"></section>
 </main>
 
+<main id="p2" class="hidden max-w-3xl mx-auto px-4 py-5 space-y-4">
+  <div id="rdrop" class="card border-dashed p-8 text-center cursor-pointer" onclick="rfile.click()">
+    <input id="rfile" type="file" accept="image/*" class="hidden" onchange="rLoad(this.files[0])">
+    <div class="text-3xl">🖼️</div>
+    <p class="font-bold">샘플 이미지를 클릭 · 끌어다 놓기 · <span class="text-amber-400">붙여넣기(Ctrl/⌘+V)</span></p>
+    <p class="text-xs text-slate-400 mt-1">Gemini가 이미지를 분석해 비슷한 장면을 만드는 Flow 3단계 프롬프트를 만듭니다 (API 키 필요)</p>
+  </div>
+  <button class="btn2 w-full" onclick="rPasteBtn()">📋 클립보드의 이미지 붙여넣기</button>
+  <div id="rbox" class="hidden card p-4 space-y-3">
+    <img id="rprev" class="w-full max-h-72 object-contain bg-black rounded-lg">
+    <div><label class="text-xs text-slate-400">바꾸고 싶은 점 (선택, 한글 가능)</label>
+      <input id="rnote" placeholder="예: 인물을 두 명으로, 배경은 카페로"></div>
+    <button class="btn w-full" id="rrun" onclick="rRun()">🔍 Reverse Prompting 실행</button>
+    <div id="rstat" class="text-xs text-slate-400"></div>
+  </div>
+  <div id="rout" class="space-y-4"></div>
+</main>
 <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-amber-400 text-black text-sm font-bold px-4 py-2 rounded-xl hidden"></div>
 
 <script>
@@ -158,10 +177,11 @@ const CK=[
 const BANNED=/\b(apple|iphone|ipad|macbook|samsung|google|android|nike|adidas|starbucks|coca.?cola|pepsi|mcdonald'?s|disney|ikea|tesla|microsoft|windows|facebook|instagram|youtube|netflix|amazon|zoom|slack|canon|nikon|sony|lego|barbie|marvel)\b/i;
 const STOP=new Set("the a an and of in on at with to for is are was were his her their its from by as into this that them they who while each other"
   .split(' '));
-async function gjson(key,prompt){
+async function gjson(key,prompt,img){
   const models=await pickModels(key);let err='';
   for(const m of models){
-    const r=await gfetch(m,key,JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json'}}));
+    const r=await gfetch(m,key,JSON.stringify({contents:[{parts:img?[{text:prompt},{inlineData:{mimeType:'image/jpeg',data:img}}]:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json'}}));
+    $('rstat').textContent='🤖 ['+m+'] 모델로 분석 중... (최대 30초)';
     const j=await r.json().catch(()=>({}));
     if(r.ok&&j.candidates&&j.candidates[0]&&j.candidates[0].content)return JSON.parse(j.candidates[0].content.parts[0].text.replace(/```json|```/g,'').trim());
     err='['+m+'] '+((j.error&&j.error.message)||('HTTP '+r.status));
@@ -240,6 +260,61 @@ function cpv(id){navigator.clipboard.writeText($(id).value.trim()).then(()=>toas
 function csvRow(){const q=v=>'"'+String(v).replace(/"/g,'""')+'"';return 'Filename,Title,Keywords,Category,Releases\n'+['image001.jpg',q($('mt').value.trim()),q(kwList().join(',')),'','' ].join(',')}
 function csvCopy(){navigator.clipboard.writeText(csvRow()).then(()=>toast('CSV가 복사되었습니다'))}
 function csvDown(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csvRow()],{type:'text/csv'}));a.download='adobe-stock-metadata.csv';a.click()}
+
+/* Reverse Prompting */
+let rImg='';
+function tab(n){$('p1').classList.toggle('hidden',n!=1);$('p2').classList.toggle('hidden',n!=2)}
+function rLoad(f){
+  if(!f||!f.type.startsWith('image/'))return;
+  const rd=new FileReader();
+  rd.onload=e=>{const im=new Image();im.onload=()=>{
+    const sc=Math.min(1,1280/im.naturalWidth),cv=document.createElement('canvas');
+    cv.width=im.naturalWidth*sc;cv.height=im.naturalHeight*sc;cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+    rImg=cv.toDataURL('image/jpeg',.85).split(',')[1];
+    $('rprev').src=e.target.result;$('rbox').classList.remove('hidden');$('rout').innerHTML='';$('rstat').textContent='';
+  };im.src=e.target.result};
+  rd.readAsDataURL(f);
+}
+document.addEventListener('paste',e=>{
+  if($('p2').classList.contains('hidden'))return;
+  const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith('image/'));
+  if(it){e.preventDefault();rLoad(it.getAsFile());toast('클립보드 이미지를 불러왔습니다')}
+});
+async function rPasteBtn(){
+  try{for(const i of await navigator.clipboard.read()){const t=i.types.find(x=>x.startsWith('image/'));if(t){rLoad(new File([await i.getType(t)],'p.'+t.split('/')[1],{type:t}));return}}toast('클립보드에 이미지가 없습니다')}
+  catch(e){toast('Ctrl/⌘+V를 눌러 주세요')}
+}
+$('rdrop').addEventListener('dragover',e=>e.preventDefault());
+$('rdrop').addEventListener('drop',e=>{e.preventDefault();rLoad(e.dataTransfer.files[0])});
+async function rRun(){
+  const key=localStorage.getItem('gkey'),btn=$('rrun');
+  if(!rImg)return;
+  if(!key){$('rstat').innerHTML='<span class="text-amber-300">Reverse Prompting에는 Gemini API 키가 필요합니다. 우측 상단 [⚙️ API 키]에서 저장해 주세요.</span>';return}
+  btn.disabled=true;btn.textContent='🔍 분석 중...';$('rout').innerHTML='';
+  try{
+    const j=await gjson(key,'Analyze this reference stock photo so a similar new image can be recreated. Ignore any brand logos or readable text (treat them as blank). Return STRICT JSON: {"background":"English description of the environment and setting only, no people","subjects":"English description of the people (count, apparent age range, clothing, expressions) and key objects","action":"what they are doing and their pose, including exactly how hands are placed","mood":"mood and color tone","lens":"35 or 85 (85 if shallow depth of field with blurred background, else 35)","copy_space":"left, right or none (side with clean empty space)","hands_touching":boolean (people holding hands or touching)}',rImg);
+    const note=$('rnote').value.trim()?await toEn($('rnote').value.trim()):'';
+    const lens=String(j.lens)=='85'?'85':'35',cp=['left','right','none'].includes(j.copy_space)?j.copy_space:'none';
+    const L=lens=='85'?'shot on an 85mm lens at f/1.8 with shallow depth of field, the faces and both hands of every person in razor-sharp focus, softly blurred background':'shot on a 35mm lens with pin-sharp focus from foreground to background';
+    const C=cp=='none'?'No copy space; place the main subjects at the Golden Ratio (1:1.618) intersection of the 16:9 frame.':`Leave clean uncluttered negative copy space on the ${cp} third of the 16:9 frame and place the main subjects at the Golden Ratio intersection on the opposite side.`;
+    const SAFE='No logos, no brand names, no readable text; any screens are blank or abstract; no recognizable real people.';
+    const ST=$('dslr').checked?'Professional DSLR-quality real photo style, authentic photographic realism, not an illustration, not CGI, not a 3D render.':'';
+    const LT=$('light').checked?'Lit by soft natural light as the key light with a subtle diffused fill light that gently opens the shadows.':'';
+    const AN=$('anat').checked?'Perfect anatomy: every face is clear, sharp and undistorted with symmetrical eyes and natural nose and mouth; every body has natural human proportions, correct limb count and length, natural posture and joints, with no stretched, twisted, merged or extra limbs; hands have exactly five natural fingers.':'';
+    const HD=$('hand').checked?('Hand anatomy is critical: every visible hand has exactly five fingers (four fingers and one thumb), clearly separated, non-fused, with natural knuckles and fingernails, and no extra, missing or merged fingers; hands are fully visible and in sharp focus.'+(j.hands_touching?' When people hold hands, show a simple clear grasp with thumbs visible and all fingers distinctly countable instead of a tangled grip; each hand connects to its own person\'s wrist and arm, and two hands show ten distinct fingers in total.':'')):'';
+    const Q='ultra-detailed 8k photorealistic commercial stock photo, realistic skin pores, authentic fabric texture, anatomically correct faces and hands, no artifacts';
+    const mod=note?` Additional requested change: "${note}".`:'';
+    const steps=[
+      `Create a 16:9 photorealistic background: ${j.background}. Mood and tone: ${j.mood}. ${LT} ${L}. ${ST} ${C} Do not include people yet. ${SAFE}${mod}`,
+      `Keep the exact background, lighting and 16:9 framing from the previous image. Place ${j.subjects}. Action and pose: ${j.action}. ${C} ${ST} ${LT} ${AN} ${HD} ${SAFE}${mod}`,
+      `Preserve the exact composition, people placement, faces and hands from the previous image. Refine to ${Q}, ${L}. ${ST} ${LT} ${AN} ${HD} ${SAFE}`
+    ];
+    const names=['Step 1 - Create the space and background','Step 2 - Place key materials','Step 3 - Expressing details and adding special effects'];
+    $('rout').innerHTML='<a class="btn block text-center" href="https://flow.google.com" target="_blank" rel="noopener">🎬 Flow 열기 (새 탭)</a><div class="card p-4 space-y-3"><div class="text-xs text-slate-400">감지: 렌즈 '+lens+'mm · 카피스페이스 '+cp+(j.hands_touching?' · 손 접촉 장면':'')+'</div>'+steps.map((t,i)=>`<div><div class="flex justify-between items-center mb-1"><span class="text-xs text-slate-400">${names[i]}</span><button class="btn2" onclick="cp(this)">복사</button></div><textarea rows="5" readonly>${t.replace(/</g,'&lt;')}</textarea></div>`).join('')+'</div>';
+    $('rstat').textContent='✅ 완료 (렌즈·카피스페이스는 이미지에서 감지한 값이며, DSLR·조명·해부학 옵션은 프롬프트 탭의 체크 상태를 따릅니다)';
+  }catch(e){$('rstat').innerHTML='<span class="text-rose-400">분석 실패: '+String(e.message).replace(/</g,'&lt;')+'</span>'}
+  btn.disabled=false;btn.textContent='🔍 Reverse Prompting 실행';
+}
 drawCats();
 </script>
 </body>
