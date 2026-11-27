@@ -50,10 +50,12 @@
     </div>
     <div id="caution" class="text-xs text-amber-300"></div>
     <button class="btn w-full" id="gen" onclick="generate()">✨ 3단계 프롬프트 생성</button>
+    <button class="btn2 w-full" id="metaBtn" onclick="makeMeta()">🏷️ 어도비 스톡 제목·키워드 생성</button>
   </section>
   <section class="lg:col-span-7 space-y-4" id="out">
     <div class="card p-6 text-sm text-slate-400">주제를 고르고 생성하면 Cut 1(사람들이 있는 장면)과 Cut 2(손·사물 디테일)의 Flow 3단계 프롬프트가 여기에 나옵니다.</div>
   </section>
+  <section id="meta" class="hidden lg:col-span-12 card p-4 space-y-3"></section>
 </main>
 
 <main id="p2" class="hidden max-w-3xl mx-auto px-4 py-5 space-y-4">
@@ -167,9 +169,35 @@ async function ai(key,im){
   cv.width=im.naturalWidth*sc;cv.height=im.naturalHeight*sc;cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
   const data=cv.toDataURL('image/jpeg',.85).split(',')[1];
   const p='You are a strict Adobe Stock moderator reviewing an AI-generated image of modern everyday life with people. Return STRICT JSON only: {"watermark_found":bool (AI sparkle mark especially bottom-right, signature, garbled text),"anatomy_issue":bool (wrong finger count, warped hands, asymmetric eyes, distorted or melted faces, distorted body proportions, stretched or extra limbs, merged people),"logo_or_text":bool (any readable brand, logo, trademark or legible text, including phone/laptop/clothing/packaging/screens),"policy_issue":bool (real celebrity likeness, violence, nudity, minors in risky context),"summary":"2-3 Korean sentences","fixes":["Korean fix"]}. Be strict and specific.';
-  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:p},{inlineData:{mimeType:'image/jpeg',data:data}}]}],generationConfig:{responseMimeType:'application/json'}})});
-  if(!r.ok)throw new Error('Gemini 오류 '+r.status);
-  const j=await r.json();return JSON.parse(j.candidates[0].content.parts[0].text.replace(/```json|```/g,'').trim());
+  const body=JSON.stringify({contents:[{parts:[{text:p},{inlineData:{mimeType:'image/jpeg',data:data}}]}],generationConfig:{responseMimeType:'application/json'}});
+  const models=await pickModels(key);let lastErr='';
+  for(const m of models){
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok&&j.candidates&&j.candidates[0]&&j.candidates[0].content){
+      localStorage.setItem('gmodel_ok',m);
+      return JSON.parse(j.candidates[0].content.parts[0].text.replace(/```json|```/g,'').trim());
+    }
+    lastErr='['+m+'] '+((j.error&&j.error.message)||('HTTP '+r.status));
+    if(r.status!==404){ if(r.status===400||r.status===403||r.status===429)break; }
+    if(m===localStorage.getItem('gmodel_ok'))localStorage.removeItem('gmodel_ok');
+  }
+  throw new Error(lastErr||'사용 가능한 Gemini 모델을 찾지 못했습니다');
+}
+async function pickModels(key){
+  const out=[],saved=localStorage.getItem('gmodel_ok');if(saved)out.push(saved);
+  try{
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key='+encodeURIComponent(key));
+    if(r.ok){
+      const j=await r.json();
+      const names=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace('models/',''))
+        .filter(n=>/^gemini-\d/.test(n)&&!/(lite|image|tts|live|embedding|thinking|audio|robotics|computer|customtools)/.test(n));
+      const score=n=>(/preview|exp/.test(n)?1000:0)-parseFloat((n.match(/^gemini-(\d+(\.\d+)?)/)||[0,0])[1])*10;
+      out.push(...names.filter(n=>/flash/.test(n)).sort((x,y)=>score(x)-score(y)),...names.filter(n=>/pro/.test(n)).sort((x,y)=>score(x)-score(y)));
+    }
+  }catch(e){}
+  out.push('gemini-2.5-flash','gemini-2.5-pro');
+  return [...new Set(out)].slice(0,4);
 }
 function show(r,err){
   const T=`<div class="text-xs text-slate-400 mb-2">📐 자동 기술 수치 ${tech.s}/35점 (100% 기준 ${tech.p}%) · ${tech.info}${tech.f.length?'<br>⚠️ '+tech.f.join(', '):''}</div>`;
@@ -198,6 +226,104 @@ async function pasteBtn(){
 const dz=$('drop');
 dz.addEventListener('dragover',e=>e.preventDefault());
 dz.addEventListener('drop',e=>{e.preventDefault();load(e.dataTransfer.files[0])});
+
+/* 제목·키워드 */
+const CK=[
+ "business,office,teamwork,meeting,professional,workplace,colleagues,collaboration,corporate,communication",
+ "lifestyle,home,relaxation,wellbeing,leisure,hobby,indoors,casual clothing,daily life,comfort",
+ "travel,nature,landscape,scenic,adventure,outdoors,vacation,tourism,wilderness,exploration",
+ "technology,digital,modern,innovation,device,connectivity,futuristic,online,gadget,workspace",
+ "holiday,seasonal,celebration,festive,tradition,cozy,decoration,winter,autumn,gathering",
+ "education,learning,study,student,school,knowledge,classroom,studying,teaching,online learning",
+ "health,wellness,fitness,exercise,healthy lifestyle,active,mindfulness,wellbeing,workout,recovery",
+ "food,cafe,coffee,drink,restaurant,dining,delicious,beverage,table,gourmet",
+ "family,love,togetherness,happiness,bonding,affection,emotion,relationship,joy,care",
+ "finance,startup,business,entrepreneur,investment,strategy,growth,planning,professional,success"];
+const BANNED=/\b(apple|iphone|ipad|macbook|samsung|google|android|nike|adidas|starbucks|coca.?cola|pepsi|mcdonald'?s|disney|ikea|tesla|microsoft|windows|facebook|instagram|youtube|netflix|amazon|zoom|slack|canon|nikon|sony|lego|barbie|marvel)\b/i;
+const STOP=new Set("the a an and of in on at with to for is are was were his her their its from by as into this that them they who while each other"
+  .split(' '));
+async function gjson(key,prompt){
+  const models=await pickModels(key);let err='';
+  for(const m of models){
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json'}})});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok&&j.candidates&&j.candidates[0]&&j.candidates[0].content)return JSON.parse(j.candidates[0].content.parts[0].text.replace(/```json|```/g,'').trim());
+    err='['+m+'] '+((j.error&&j.error.message)||('HTTP '+r.status));
+    if([400,403,429].includes(r.status))break;
+  }
+  throw new Error(err);
+}
+function cleanKw(arr){
+  const seen=new Set(),out=[],dropped=[];
+  for(let k of arr){
+    k=String(k).toLowerCase().replace(/[^a-z0-9 \-']/g,' ').replace(/\s+/g,' ').trim();
+    if(!k||k.length<2)continue;
+    if(BANNED.test(k)){dropped.push(k);continue}
+    if(seen.has(k))continue;
+    seen.add(k);out.push(k);
+  }
+  return {kws:out.slice(0,49),dropped,over:Math.max(0,out.length-49)};
+}
+function fitTitle(t){
+  t=String(t).replace(/\s+/g,' ').replace(/[."]+$/,'').trim();
+  t=t.charAt(0).toUpperCase()+t.slice(1);
+  if(t.length>70){t=t.slice(0,70);t=t.slice(0,t.lastIndexOf(' ')>30?t.lastIndexOf(' '):70)}
+  return t;
+}
+async function makeMeta(){
+  const btn=$('metaBtn'),key=localStorage.getItem('gkey');
+  btn.disabled=true;btn.textContent='🏷️ 생성 중...';
+  const sc=await toEn($('scene').value.trim()||CATS[ci].s[0]);
+  const who=$('who').value.trim()?await toEn($('who').value.trim()):'';
+  const n=$('ppl').value,cp=$('copy').value;
+  const pk={one:['one person','alone'],two:['two people','couple of people'],group:['group of people','small group']}[n];
+  let title='',kws=[],mode='규칙 기반(API 키 없음)';
+  if(key){
+    try{
+      const j=await gjson(key,'You write Adobe Stock metadata for a photorealistic AI-generated stock photo. Scene: "'+sc+'". Category: '+CK[ci].split(',')[0]+'. People: '+pk[0]+(who?' ('+who+')':'')+'. '+(cp=='none'?'':'The image has clean copy space. ')+'Return STRICT JSON {"title":string,"keywords":[string]}. Title: a short plain descriptive phrase under 70 characters about what is visually most important, not a keyword list, no brands, no real names. Keywords: exactly 49 English single words or short phrases, most important first, the first 10 must include the words of the title, then number of people, setting, mood, viewpoint, general and specific terms, concepts a buyer would search for; each keyword once; no brands or trademarks; no combined descriptors; demographics only if given.');
+      title=j.title;kws=j.keywords;mode='Gemini AI 생성';
+    }catch(e){toast('AI 생성 실패: 규칙 기반으로 대체합니다')}
+  }
+  if(!title){
+    title=sc;
+    const words=sc.toLowerCase().replace(/[^a-z ]/g,' ').split(' ').filter(w=>w.length>2&&!STOP.has(w));
+    kws=[...pk,...words.slice(0,6),...CK[ci].split(',').slice(0,4),...(cp=='none'?[]:['copy space']),'indoors','natural light','lifestyle','adult','real life','candid','happy','daylight',...CK[ci].split(',').slice(4),...words.slice(6),'horizontal','modern','photography','people'];
+  }
+  title=fitTitle(title);
+  const c=cleanKw(kws);
+  btn.disabled=false;btn.textContent='🏷️ 어도비 스톡 제목·키워드 생성';
+  const m=$('meta');m.classList.remove('hidden');
+  m.innerHTML=`<div class="flex items-center justify-between"><div class="font-bold text-amber-400">🏷️ 어도비 스톡 제목·키워드 <span class="text-xs text-slate-400 font-normal">(${mode})</span></div></div>
+   <div><div class="flex justify-between text-xs text-slate-400 mb-1"><span>제목 (영어, 70자 이내 권장)</span><span id="tc"></span></div><input id="mt" value="${title.replace(/"/g,'&quot;')}" oninput="chk()"></div>
+   <div><div class="flex justify-between text-xs text-slate-400 mb-1"><span>키워드 (중요도순, 최대 49개, 앞 10개가 가장 중요)</span><span id="kc"></span></div><textarea id="mk" rows="5" oninput="chk()">${c.kws.join(', ')}</textarea></div>
+   <div id="mchk" class="text-xs space-y-1"></div>
+   <div class="flex flex-wrap gap-2"><button class="btn2" onclick="cpv('mt')">제목 복사</button><button class="btn2" onclick="cpv('mk')">키워드 복사</button><button class="btn2" onclick="csvCopy()">CSV 행 복사</button><button class="btn2" onclick="csvDown()">CSV 다운로드</button></div>
+   <div class="text-xs text-slate-500">CSV 형식: Filename, Title, Keywords, Category, Releases · 파일명은 실제 이미지 이름으로 바꿔 쓰세요. 업로드 시 [Generative AI] 체크를 잊지 마세요.</div>`;
+  chk(c.dropped);
+}
+function kwList(){return $('mk').value.split(',').map(x=>x.trim()).filter(Boolean)}
+function chk(dropped){
+  const t=$('mt').value.trim(),c=cleanKw(kwList());
+  $('tc').textContent=t.length+'/70';$('kc').textContent=kwList().length+'/49';
+  const tw=new Set(t.toLowerCase().replace(/[^a-z ]/g,' ').split(' ').filter(w=>w.length>2&&!STOP.has(w)));
+  const top10=c.kws.slice(0,10).join(' ');
+  const inTop=[...tw].filter(w=>top10.includes(w)).length;
+  const L=[];
+  const ok=(b,tx)=>L.push((b?'<span class="text-emerald-300">✅ ':'<span class="text-rose-300">❌ ')+tx+'</span>');
+  ok(t.length>0&&t.length<=70,'제목 길이 '+t.length+'자 (70자 이내)');
+  ok(!BANNED.test(t),'제목에 브랜드·상표 없음');
+  ok(/^[\x20-\x7e]*$/.test(t+$('mk').value),'영어 한 가지 언어만 사용');
+  ok(kwList().length<=49,'키워드 '+kwList().length+'개 (최대 49개)');
+  ok(new Set(kwList().map(x=>x.toLowerCase())).size===kwList().length,'중복 키워드 없음');
+  ok(!BANNED.test($('mk').value),'키워드에 브랜드·상표 없음');
+  ok(tw.size===0||inTop>=Math.min(tw.size,3),'제목 단어가 상위 10개 키워드에 포함됨');
+  if(dropped&&dropped.length)L.push('<span class="text-amber-300">⚠️ 브랜드로 의심되어 자동 제거: '+dropped.join(', ')+'</span>');
+  $('mchk').innerHTML=L.join('<br>');
+}
+function cpv(id){navigator.clipboard.writeText($(id).value.trim()).then(()=>toast('복사되었습니다'))}
+function csvRow(){const q=v=>'"'+String(v).replace(/"/g,'""')+'"';return 'Filename,Title,Keywords,Category,Releases\n'+['image001.jpg',q($('mt').value.trim()),q(kwList().join(',')),'','' ].join(',')}
+function csvCopy(){navigator.clipboard.writeText(csvRow()).then(()=>toast('CSV가 복사되었습니다'))}
+function csvDown(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csvRow()],{type:'text/csv'}));a.download='adobe-stock-metadata.csv';a.click()}
 drawCats();
 </script>
 </body>
