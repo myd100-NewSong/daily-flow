@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Flow Studio v0.1 — 현대 일상 스톡 프롬프트 · 승인 검수</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+  body{background:#0e1419;color:#e6edf3;font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+  .card{background:#151d25;border:1px solid #243140;border-radius:14px}
+  .chip{padding:.35rem .7rem;border-radius:999px;background:#1c2733;border:1px solid #2b3a4a;font-size:.8rem;cursor:pointer}
+  .chip.on{background:#e8a33d;color:#1a1204;border-color:#e8a33d;font-weight:700}
+  input,select,textarea{background:#0e1419;border:1px solid #2b3a4a;border-radius:10px;padding:.5rem .7rem;width:100%;font-size:.9rem}
+  input:focus,select:focus,textarea:focus{outline:2px solid #e8a33d}
+  .btn{background:#e8a33d;color:#1a1204;font-weight:700;border-radius:12px;padding:.7rem 1rem}
+  .btn2{background:#1c2733;border:1px solid #2b3a4a;border-radius:10px;padding:.4rem .8rem;font-size:.8rem}
+</style>
+</head>
+<body>
+<header class="max-w-6xl mx-auto px-4 pt-5 flex items-center justify-between gap-3 flex-wrap">
+  <div><h1 class="text-xl font-bold">Daily Flow Studio <span class="text-amber-400 text-sm">v0.1</span></h1>
+  <p class="text-xs text-slate-400">현대 일상 어도비 스톡 · Google Flow 3단계 프롬프트</p></div>
+  <div class="flex gap-2">
+    <button class="btn2" onclick="tab(1)">프롬프트</button>
+    <button class="btn2" onclick="tab(2)">승인 검수</button>
+    <button class="btn2" onclick="setKey()">⚙️ API 키</button>
+  </div>
+</header>
+
+<main id="p1" class="max-w-6xl mx-auto px-4 py-5 grid lg:grid-cols-12 gap-5">
+  <section class="lg:col-span-5 card p-4 space-y-4">
+    <div><div class="text-sm font-bold mb-2">1. 주제</div><div id="cats" class="flex flex-wrap gap-2"></div></div>
+    <div><div class="text-sm font-bold mb-2">2. 세부 장면</div><div id="scenes" class="flex flex-wrap gap-2"></div></div>
+    <div><label class="text-xs text-slate-400">내가 원하는 장면 (한글 가능, 영어로 자동 번역)</label>
+      <textarea id="scene" rows="2" placeholder="예: 세 명의 동료가 회의실에서 노트북을 보며 웃고 있다"></textarea></div>
+    <div class="grid grid-cols-2 gap-3">
+      <div><label class="text-xs text-slate-400">인원</label>
+        <select id="ppl"><option value="one">1명</option><option value="two" selected>2명</option><option value="group">3~5명</option></select></div>
+      <div><label class="text-xs text-slate-400">인물 설정 (선택)</label><input id="who" placeholder="예: 30대 한국인 여성과 남성"></div>
+      <div><label class="text-xs text-slate-400">렌즈</label>
+        <select id="lens"><option value="35">35mm 전체 선명</option><option value="85">85mm 얕은 심도</option></select></div>
+      <div><label class="text-xs text-slate-400">카피스페이스</label>
+        <select id="copy"><option value="left">왼쪽 비움</option><option value="right">오른쪽 비움</option><option value="none">없음</option></select></div>
+    </div>
+    <div id="caution" class="text-xs text-amber-300"></div>
+    <button class="btn w-full" id="gen" onclick="generate()">✨ 3단계 프롬프트 생성</button>
+  </section>
+  <section class="lg:col-span-7 space-y-4" id="out">
+    <div class="card p-6 text-sm text-slate-400">주제를 고르고 생성하면 Cut 1(사람들이 있는 장면)과 Cut 2(손·사물 디테일)의 Flow 3단계 프롬프트가 여기에 나옵니다.</div>
+  </section>
+</main>
+
+<main id="p2" class="hidden max-w-3xl mx-auto px-4 py-5 space-y-4">
+  <div id="drop" class="card border-dashed p-8 text-center cursor-pointer" onclick="file.click()">
+    <input id="file" type="file" accept="image/*" class="hidden" onchange="load(this.files[0])">
+    <div class="text-3xl">🖼️</div>
+    <p class="font-bold">이미지를 클릭 · 끌어다 놓기 · <span class="text-amber-400">붙여넣기(Ctrl/⌘+V)</span></p>
+    <p class="text-xs text-slate-400 mt-1">기술 수치는 브라우저 안에서 검사하고, AI 스캔은 API 키가 있을 때만 이미지를 Gemini로 보냅니다</p>
+  </div>
+  <button class="btn2 w-full" onclick="pasteBtn()">📋 클립보드의 이미지 붙여넣기</button>
+  <div id="res" class="hidden card p-4 space-y-3">
+    <img id="prev" class="w-full max-h-80 object-contain bg-black rounded-lg">
+    <div class="flex items-end justify-between"><div class="text-xs text-slate-400">예상 승인 확률 (추정)</div><div id="score" class="text-4xl font-extrabold">--%</div></div>
+    <div id="verdict" class="text-sm leading-relaxed"></div>
+  </div>
+</main>
+<div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-amber-400 text-black text-sm font-bold px-4 py-2 rounded-xl hidden"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const CATS=[
+ {n:"비즈니스/오피스",s:["회의","팀워크","프레젠테이션","재택근무"],bg:"a bright modern open-plan office",lens:"35",copy:"left",c:"노트북·모니터 화면은 비우거나 흐리게, 로고·서류 글자 금지"},
+ {n:"라이프스타일",s:["요가","독서","반려동물","식사"],bg:"a sunlit modern apartment living space",lens:"85",copy:"left",c:"손가락·표정 자연스러움 확인, 책 표지 글자 금지"},
+ {n:"여행/자연",s:["풍경","해변","캠핑","국립공원"],bg:"a scenic natural landscape at golden hour",lens:"35",copy:"right",c:"실제 랜드마크·건축물 저작권 주의"},
+ {n:"테크/디지털",s:["스마트폰","메타버스","AI 기술","VR"],bg:"a clean modern tech workspace with soft ambient light",lens:"35",copy:"left",c:"기기 로고 금지, 화면 UI·글자 금지(빈 화면/그래픽만)"},
+ {n:"계절/휴일",s:["크리스마스","단풍","새해","발렌타인"],bg:"a cozy seasonal home or street scene with natural decorations",lens:"85",copy:"left",c:"캐릭터·상표 장식 금지"},
+ {n:"교육/학습",s:["교실","독서","온라인 수업","책상 위 물건"],bg:"a bright modern classroom or study space",lens:"35",copy:"left",c:"책·칠판의 읽히는 글자 금지"},
+ {n:"헬스/웰니스",s:["러닝","건강식","명상","병원 장면"],bg:"a calm wellness or outdoor fitness setting in soft daylight",lens:"35",copy:"left",c:"의료 서류·환자정보 글자 금지, 의료 로고 금지"},
+ {n:"음식/카페",s:["커피","파스타","디저트","플랫레이"],bg:"a warm independent cafe interior with natural window light",lens:"85",copy:"left",c:"컵·포장 브랜드 로고 금지, 무지 용기 사용"},
+ {n:"가족/감정",s:["미소","포옹","엄마와 아이","친구들"],bg:"a warm family home or park with soft natural light",lens:"85",copy:"left",c:"아이 얼굴 노출 주의, 표정·손 자연스러움 확인"},
+ {n:"금융/스타트업",s:["핀테크","창업","계약서","투자자 회의"],bg:"a modern startup meeting room with glass walls",lens:"35",copy:"left",c:"서류·화면의 읽히는 글자와 로고 금지"}
+];
+let ci=0;
+function tab(n){$('p1').classList.toggle('hidden',n!=1);$('p2').classList.toggle('hidden',n!=2)}
+function toast(m){const t=$('toast');t.textContent=m;t.classList.remove('hidden');setTimeout(()=>t.classList.add('hidden'),2500)}
+function setKey(){const k=prompt('Gemini API 키 (이 브라우저에만 저장됩니다)',localStorage.getItem('gkey')||'');if(k!==null){localStorage.setItem('gkey',k.trim());toast('저장되었습니다')}}
+function drawCats(){
+  $('cats').innerHTML=CATS.map((c,i)=>`<span class="chip ${i==ci?'on':''}" onclick="pick(${i})">${c.n}</span>`).join('');
+  $('scenes').innerHTML=CATS[ci].s.map(s=>`<span class="chip" onclick="$('scene').value=this.textContent">${s}</span>`).join('');
+  $('lens').value=CATS[ci].lens;$('copy').value=CATS[ci].copy;$('caution').textContent='⚠️ '+CATS[ci].c;
+}
+function pick(i){ci=i;drawCats()}
+async function toEn(t){
+  if(!/[가-힣]/.test(t))return t;
+  try{const r=await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=ko&tl=en&dt=t&q='+encodeURIComponent(t));const d=await r.json();const o=d[0].map(x=>x[0]).join('').trim();if(o)return o}catch(e){}
+  try{const r=await fetch('https://api.mymemory.translated.net/get?langpair=ko|en&q='+encodeURIComponent(t));const d=await r.json();if(d.responseData.translatedText)return d.responseData.translatedText}catch(e){}
+  toast('번역 서버 연결 실패: 한글 원문을 그대로 사용합니다');return t;
+}
+async function generate(){
+  const c=CATS[ci],btn=$('gen');
+  const raw=$('scene').value.trim()||c.s[0];
+  btn.disabled=true;btn.textContent='🌐 번역 중...';
+  const sc=await toEn(raw),who=$('who').value.trim()?await toEn($('who').value.trim()):'';
+  btn.disabled=false;btn.textContent='✨ 3단계 프롬프트 생성';
+  const n=$('ppl').value,lens=$('lens').value,cp=$('copy').value;
+  const people={one:'one person',two:'two people',group:'a small group of three to five people'}[n];
+  const desc=(who?who+', ':'')+'fictional people with natural diverse features, candid relaxed expressions';
+  const L=lens=='85'?'shot on an 85mm lens at f/1.8 with shallow depth of field, the faces and both hands of every person in razor-sharp focus, softly blurred background':'shot on a 35mm lens with pin-sharp focus from foreground to background';
+  const C=cp=='none'?'No copy space; place the main subjects at the Golden Ratio (1:1.618) intersection of the 16:9 frame.':`Leave clean uncluttered negative copy space on the ${cp} third of the 16:9 frame and place the main subjects at the Golden Ratio intersection on the opposite side.`;
+  const SAFE='No logos, no brand names, no readable text; any screens are blank or abstract; no recognizable real people.';
+  const Q='ultra-detailed 8k photorealistic commercial stock photo, realistic skin pores, authentic fabric texture, natural hands with exactly five fingers, anatomically correct faces and hands, no artifacts';
+  const cuts=[
+   {t:'Cut 1 · '+people+' in the scene',s:[
+    `Create a 16:9 photorealistic background of ${c.bg}, suited to this scene: "${sc}". Natural light, ${L}. ${C} Do not include people yet. ${SAFE}`,
+    `Keep the exact background, lighting and 16:9 framing from the previous image. Place ${people} (${desc}) in the scene: "${sc}". ${C} Faces and hands must be anatomically clear and natural. ${SAFE}`,
+    `Preserve the exact composition, people placement, faces and hands from the previous image, and the scene "${sc}". Refine to ${Q}, ${L}. ${SAFE}`]},
+   {t:'Cut 2 · 손·사물 디테일',s:[
+    `Create a 16:9 photorealistic close-range background matching ${c.bg}, framed for a detail shot of: "${sc}". Natural light, ${L}. ${C} No people yet. ${SAFE}`,
+    `Keep the exact background tone, lighting and 16:9 framing from the previous image. Place a close-up of the hands and key objects performing the action of: "${sc}", with natural five-finger hands. ${C} ${SAFE}`,
+    `Preserve the exact composition, hand anatomy and objects from the previous image. Refine to ${Q}, ${L}. ${SAFE}`]}
+  ];
+  const names=['Step 1 - Create the space and background','Step 2 - Place key materials','Step 3 - Expressing details and adding special effects'];
+  $('out').innerHTML=cuts.map(cu=>`<div class="card p-4 space-y-3"><div class="font-bold text-amber-400">${cu.t}</div>`+cu.s.map((s,i)=>`<div><div class="flex justify-between items-center mb-1"><span class="text-xs text-slate-400">${names[i]}</span><button class="btn2" onclick="cp(this)">복사</button></div><textarea rows="5" readonly>${s.replace(/</g,'&lt;')}</textarea></div>`).join('')+'</div>').join('')
+   +`<div class="card p-3 text-xs text-slate-400">번역된 장면: ${sc.replace(/</g,'&lt;')}</div>`;
+}
+function cp(b){navigator.clipboard.writeText(b.parentElement.nextElementSibling.value).then(()=>toast('복사되었습니다'))}
+
+/* 승인 검수 */
+let tech={s:0,f:[],p:0,info:''};
+function load(f){
+  if(!f||!f.type.startsWith('image/'))return;
+  const rd=new FileReader();
+  rd.onload=e=>{const im=new Image();im.onload=()=>{$('res').classList.remove('hidden');$('prev').src=e.target.result;analyze(im)};im.src=e.target.result};
+  rd.readAsDataURL(f);
+}
+function analyze(im){
+  const W=im.naturalWidth,H=im.naturalHeight,mp=W*H/1e6,ratio=W/H;
+  const cv=document.createElement('canvas');cv.width=512;cv.height=Math.round(512*H/W);
+  const x=cv.getContext('2d');x.drawImage(im,0,0,cv.width,cv.height);
+  const d=x.getImageData(0,0,cv.width,cv.height).data,w=cv.width,h=cv.height;
+  const g=new Float32Array(w*h);let lum=0;
+  for(let i=0;i<w*h;i++){g[i]=.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2];lum+=g[i]}
+  lum/=w*h;let m=0,m2=0,k=0;
+  for(let y=1;y<h-1;y++)for(let xx=1;xx<w-1;xx++){const i=y*w+xx,l=4*g[i]-g[i-1]-g[i+1]-g[i-w]-g[i+w];m+=l;m2+=l*l;k++}
+  const sharp=m2/k-(m/k)**2;
+  const ok4=mp>=4,ok169=Math.abs(ratio-16/9)<.05,okExp=lum>55&&lum<205,okSh=sharp>60;
+  tech.f=[];if(!ok4)tech.f.push('해상도 4MP 미만');if(!ok169)tech.f.push('16:9 비율 불일치');if(!okExp)tech.f.push('노출 부적정');if(!okSh)tech.f.push('선명도 부족');
+  tech.s=(ok4?15:4)+(ok169?5:2)+(okExp?8:3)+(okSh?7:2);tech.p=Math.round(tech.s/35*100);
+  tech.info=`${W}×${H} (${mp.toFixed(1)}MP, 비율 ${ratio.toFixed(2)}) · 평균 휘도 ${Math.round(lum)} · 선명도 ${sharp.toFixed(0)}`;
+  const key=localStorage.getItem('gkey');
+  if(!key){show(null,'');return}
+  $('score').textContent='분석 중';$('score').className='text-4xl font-extrabold text-sky-400';
+  $('verdict').textContent='🤖 AI가 워터마크·해부학·로고/글자·정책을 스캔하고 있습니다...';
+  ai(key,im).then(r=>show(r,'')).catch(e=>show(null,e.message));
+}
+async function ai(key,im){
+  const cv=document.createElement('canvas'),sc=Math.min(1,1280/im.naturalWidth);
+  cv.width=im.naturalWidth*sc;cv.height=im.naturalHeight*sc;cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+  const data=cv.toDataURL('image/jpeg',.85).split(',')[1];
+  const p='You are a strict Adobe Stock moderator reviewing an AI-generated image of modern everyday life with people. Return STRICT JSON only: {"watermark_found":bool (AI sparkle mark especially bottom-right, signature, garbled text),"anatomy_issue":bool (wrong finger count, warped hands, asymmetric eyes, melted faces, merged people),"logo_or_text":bool (any readable brand, logo, trademark or legible text, including phone/laptop/clothing/packaging/screens),"policy_issue":bool (real celebrity likeness, violence, nudity, minors in risky context),"summary":"2-3 Korean sentences","fixes":["Korean fix"]}. Be strict and specific.';
+  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:p},{inlineData:{mimeType:'image/jpeg',data:data}}]}],generationConfig:{responseMimeType:'application/json'}})});
+  if(!r.ok)throw new Error('Gemini 오류 '+r.status);
+  const j=await r.json();return JSON.parse(j.candidates[0].content.parts[0].text.replace(/```json|```/g,'').trim());
+}
+function show(r,err){
+  const T=`<div class="text-xs text-slate-400 mb-2">📐 자동 기술 수치 ${tech.s}/35점 (100% 기준 ${tech.p}%) · ${tech.info}${tech.f.length?'<br>⚠️ '+tech.f.join(', '):''}</div>`;
+  const note='<div class="text-xs text-slate-500 mt-2">※ 어도비 실제 심사 기준은 비공개이므로 참고용 추정치입니다. 업로드 시 [Generative AI] 체크를 잊지 마세요.</div>';
+  if(!r){$('score').textContent='--%';$('score').className='text-4xl font-extrabold text-slate-500';
+    $('verdict').innerHTML=T+(err?'<span class="text-rose-400">AI 스캔 실패: '+err+'</span>':'<span class="text-amber-300">승인 확률 계산에는 Gemini API 키가 필요합니다. [⚙️ API 키]에서 저장한 뒤 다시 올려 주세요.</span>')+note;return}
+  let a=0;const is=[];
+  if(!r.watermark_found)a+=20;else is.push('워터마크 발견');
+  if(!r.anatomy_issue)a+=25;else is.push('해부학 문제(손·얼굴)');
+  if(!r.logo_or_text)a+=10;else is.push('로고/읽히는 글자');
+  if(!r.policy_issue)a+=10;else is.push('정책 위험');
+  const t=Math.min(99,tech.s+a);
+  $('score').textContent=t+'%';$('score').className='text-4xl font-extrabold '+(t>=90?'text-emerald-400':t>=70?'text-amber-400':'text-rose-400');
+  $('verdict').innerHTML=T+(is.length?'<div class="text-rose-300">❌ '+is.join(', ')+'</div>':'<div class="text-emerald-300">✅ AI 검수 항목 모두 통과</div>')
+   +'<div class="mt-1">'+String(r.summary||'').replace(/</g,'&lt;')+'</div>'+(r.fixes&&r.fixes.length?'<div class="mt-1 text-slate-300">조치: '+r.fixes.map(f=>String(f).replace(/</g,'&lt;')).join(' / ')+'</div>':'')+note;
+}
+document.addEventListener('paste',e=>{
+  if($('p2').classList.contains('hidden'))return;
+  const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith('image/'));
+  if(it){e.preventDefault();load(it.getAsFile());toast('클립보드 이미지를 불러왔습니다')}
+});
+async function pasteBtn(){
+  try{for(const i of await navigator.clipboard.read()){const t=i.types.find(x=>x.startsWith('image/'));if(t){load(new File([await i.getType(t)],'p.'+t.split('/')[1],{type:t}));return}}toast('클립보드에 이미지가 없습니다')}
+  catch(e){toast('Ctrl/⌘+V를 눌러 주세요')}
+}
+const dz=$('drop');
+dz.addEventListener('dragover',e=>e.preventDefault());
+dz.addEventListener('drop',e=>{e.preventDefault();load(e.dataTransfer.files[0])});
+drawCats();
+</script>
+</body>
+</html>
