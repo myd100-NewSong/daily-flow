@@ -44,6 +44,7 @@
     <div class="space-y-1.5 text-sm">
       <label class="flex items-center gap-2"><input type="checkbox" id="dslr" checked style="width:auto"> DSLR 품질 · 리얼포토 스타일 <span class="text-xs text-slate-400">(기본 ON)</span></label>
       <label class="flex items-center gap-2"><input type="checkbox" id="anat" checked style="width:auto"> 해부학 보정: 얼굴·몸 왜곡 방지 <span class="text-xs text-slate-400">(기본 ON)</span></label>
+      <label class="flex items-center gap-2"><input type="checkbox" id="hand" checked style="width:auto"> 손가락 개수 보정: 손잡기 등 두 사람 손 명확하게 <span class="text-xs text-slate-400">(기본 ON)</span></label>
       <label class="flex items-center gap-2"><input type="checkbox" id="light" checked style="width:auto"> 자연광 + 보조광 <span class="text-xs text-slate-400">(기본 ON)</span></label>
     </div>
     <div id="caution" class="text-xs text-amber-300"></div>
@@ -101,17 +102,19 @@ async function generate(){
   const ST=$('dslr').checked?'Professional DSLR-quality real photo style, authentic photographic realism, not an illustration, not CGI, not a 3D render.':'';
   const LT=$('light').checked?'Lit by soft natural light as the key light with a subtle diffused fill light that gently opens the shadows.':'';
   const AN=$('anat').checked?'Perfect anatomy: every face is clear, sharp and undistorted with symmetrical eyes and natural nose and mouth; every body has natural human proportions, correct limb count and length, natural posture and joints, with no stretched, twisted, merged or extra limbs; hands have exactly five natural fingers.':'';
+  const touch=n!='one'||/hand|hold|clasp|shake|hug|embrace|holding|touch|together/i.test(sc);
+  const HD=$('hand').checked?('Hand anatomy is critical: every visible hand has exactly five fingers (four fingers and one thumb) with clearly separated, correctly proportioned, non-fused fingers, natural knuckles and fingernails, and no extra, missing, merged or bent-backward fingers; hands are fully visible, in sharp focus and never cropped or hidden.'+(touch?' When two people touch or hold hands, show a simple clear grasp (for example one hand gently holding the other with thumbs visible and all fingers distinctly countable, or palms clasped with fingers neatly aligned) instead of a tangled interlaced grip; each hand must clearly connect to its own wrist and arm of the correct person, and two hands together show ten distinct fingers in total.':'')):'';
   const SAFE='No logos, no brand names, no readable text; any screens are blank or abstract; no recognizable real people.';
   const Q='ultra-detailed 8k photorealistic commercial stock photo, realistic skin pores, authentic fabric texture, natural hands with exactly five fingers, anatomically correct faces and hands, no artifacts';
   const cuts=[
    {t:'Cut 1 · '+people+' in the scene',s:[
     `Create a 16:9 photorealistic background of ${c.bg}, suited to this scene: "${sc}". ${LT} ${L}. ${ST} ${C} Do not include people yet. ${SAFE}`,
-    `Keep the exact background, lighting and 16:9 framing from the previous image. Place ${people} (${desc}) in the scene: "${sc}". ${C} Faces and hands must be anatomically clear and natural. ${ST} ${LT} ${AN} ${SAFE}`,
-    `Preserve the exact composition, people placement, faces and hands from the previous image, and the scene "${sc}". Refine to ${Q}, ${L}. ${ST} ${LT} ${AN} ${SAFE}`]},
+    `Keep the exact background, lighting and 16:9 framing from the previous image. Place ${people} (${desc}) in the scene: "${sc}". ${C} Faces and hands must be anatomically clear and natural. ${ST} ${LT} ${AN} ${HD} ${SAFE}`,
+    `Preserve the exact composition, people placement, faces and hands from the previous image, and the scene "${sc}". Refine to ${Q}, ${L}. ${ST} ${LT} ${AN} ${HD} ${SAFE}`]},
    {t:'Cut 2 · 손·사물 디테일',s:[
     `Create a 16:9 photorealistic close-range background matching ${c.bg}, framed for a detail shot of: "${sc}". ${LT} ${L}. ${ST} ${C} No people yet. ${SAFE}`,
-    `Keep the exact background tone, lighting and 16:9 framing from the previous image. Place a close-up of the hands and key objects performing the action of: "${sc}", with natural five-finger hands. ${C} ${ST} ${LT} ${AN} ${SAFE}`,
-    `Preserve the exact composition, hand anatomy and objects from the previous image. Refine to ${Q}, ${L}. ${ST} ${LT} ${AN} ${SAFE}`]}
+    `Keep the exact background tone, lighting and 16:9 framing from the previous image. Place a close-up of the hands and key objects performing the action of: "${sc}", with natural five-finger hands. ${C} ${ST} ${LT} ${AN} ${HD} ${SAFE}`,
+    `Preserve the exact composition, hand anatomy and objects from the previous image. Refine to ${Q}, ${L}. ${ST} ${LT} ${AN} ${HD} ${SAFE}`]}
   ];
   const names=['Step 1 - Create the space and background','Step 2 - Place key materials','Step 3 - Expressing details and adding special effects'];
   $('out').innerHTML='<a class="btn block text-center" href="https://flow.google.com" target="_blank" rel="noopener">🎬 Flow 열기 (새 탭) — 아래 Step 1→2→3 순서로 복사해 붙여넣으세요</a>'+cuts.map(cu=>`<div class="card p-4 space-y-3"><div class="font-bold text-amber-400">${cu.t}</div>`+cu.s.map((s,i)=>`<div><div class="flex justify-between items-center mb-1"><span class="text-xs text-slate-400">${names[i]}</span><button class="btn2" onclick="cp(this)">복사</button></div><textarea rows="5" readonly>${s.replace(/</g,'&lt;')}</textarea></div>`).join('')+'</div>').join('')
