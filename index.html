@@ -73,6 +73,17 @@
     <div><label class="text-xs text-slate-400">바꾸고 싶은 점 (선택, 한글 가능)</label>
       <input id="rnote" placeholder="예: 인물을 두 명으로, 배경은 카페로"></div>
     <button class="btn w-full" id="rrun" onclick="rRun()">🔍 Reverse Prompting 실행</button>
+    <div class="border-t border-slate-700 pt-3 space-y-3">
+      <div class="text-sm font-bold text-amber-400">✏️ 프롬프트 수정 요청</div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="text-xs text-slate-400">렌즈</label><select id="rlens"><option value="auto">감지값 그대로</option><option value="35">35mm 전체 선명</option><option value="85">85mm 얕은 심도</option></select></div>
+        <div><label class="text-xs text-slate-400">카피스페이스</label><select id="rcopy"><option value="auto">감지값 그대로</option><option value="none">없음 (삭제)</option><option value="left">왼쪽 비움</option><option value="right">오른쪽 비움</option></select></div>
+      </div>
+      <button class="btn2 w-full" onclick="rBuild()">🔄 선택한 수정 반영해 프롬프트 다시 만들기 (AI 재분석 없음)</button>
+      <div><label class="text-xs text-slate-400">자유 수정 요청 (한글 가능 · 현재 Step 1~3을 AI가 고쳐 씁니다)</label>
+        <input id="redit" placeholder="예: 카피스페이스를 삭제하고 요리사를 여성으로 바꿔줘"></div>
+      <button class="btn2 w-full" id="reditbtn" onclick="rEdit()">✍️ 자유 수정 요청 반영 (API 키 필요)</button>
+    </div>
     <div id="rstat" class="text-xs text-slate-400"></div>
   </div>
   <div id="rout" class="space-y-4"></div>
@@ -128,11 +139,11 @@ async function generate(){
   const Q='ultra-detailed 8k photorealistic commercial stock photo, realistic skin pores, authentic fabric texture, natural hands with exactly five fingers, anatomically correct faces and hands, no artifacts';
   const cuts=[
    {t:'Cut 1 · '+people+' in the scene',s:[
-    `Create a 16:9 photorealistic background of ${c.bg}, suited to this scene: "${sc}". ${LT} ${L}. ${ST} ${C} Do not include people yet. ${SAFE}`,
+    `Create a 16:9 photorealistic background of ${c.bg}, suited to this scene: "${sc}". ${LT} ${L[0].toUpperCase()+L.slice(1)}. ${ST} ${C} Do not include people yet. ${SAFE}`,
     `Keep the exact background, lighting and 16:9 framing from the previous image. Place ${people} (${desc}) in the scene: "${sc}". ${C} Faces and hands must be anatomically clear and natural. ${ST} ${LT} ${AN} ${HD} ${SAFE}`,
     `Preserve the exact composition, people placement, faces and hands from the previous image, and the scene "${sc}". Refine to ${Q}, ${L}. ${ST} ${LT} ${AN} ${HD} ${SAFE}`]},
    {t:'Cut 2 · 손·사물 디테일',s:[
-    `Create a 16:9 photorealistic close-range background matching ${c.bg}, framed for a detail shot of: "${sc}". ${LT} ${L}. ${ST} ${C} No people yet. ${SAFE}`,
+    `Create a 16:9 photorealistic close-range background matching ${c.bg}, framed for a detail shot of: "${sc}". ${LT} ${L[0].toUpperCase()+L.slice(1)}. ${ST} ${C} No people yet. ${SAFE}`,
     `Keep the exact background tone, lighting and 16:9 framing from the previous image. Place a close-up of the hands and key objects performing the action of: "${sc}", with natural five-finger hands. ${C} ${ST} ${LT} ${AN} ${HD} ${SAFE}`,
     `Preserve the exact composition, hand anatomy and objects from the previous image. Refine to ${Q}, ${L}. ${ST} ${LT} ${AN} ${HD} ${SAFE}`]}
   ];
@@ -341,34 +352,66 @@ async function rPasteBtn(){
 }
 $('rdrop').addEventListener('dragover',e=>e.preventDefault());
 $('rdrop').addEventListener('drop',e=>{e.preventDefault();rLoad(e.dataTransfer.files[0])});
+let rJ=null;
 async function rRun(){
   const key=localStorage.getItem('gkey'),btn=$('rrun');
   if(!rImg)return;
   if(!key){$('rstat').innerHTML='<span class="text-amber-300">Reverse Prompting에는 Gemini API 키가 필요합니다. 우측 상단 [⚙️ API 키]에서 저장해 주세요.</span>';return}
   btn.disabled=true;btn.textContent='🔍 분석 중...';$('rout').innerHTML='';
   try{
-    const j=await gjson(key,'Analyze this reference stock photo so a similar new image can be recreated. Ignore any brand logos or readable text (treat them as blank). Return STRICT JSON: {"background_ko":"한국어로 배경과 장소를 2문장으로 설명","situation_ko":"한국어로 인물과 상황(누가 어디서 무엇을 하는지)을 2~3문장으로 설명","mood_ko":"한국어로 분위기와 빛을 1문장으로 설명","background":"English description of the environment and setting only, no people","subjects":"English description of the people (count, apparent age range, clothing, expressions) and key objects","action":"what they are doing and their pose, including exactly how hands are placed","mood":"mood and color tone","lens":"35 or 85 (85 if shallow depth of field with blurred background, else 35)","copy_space":"left, right or none (side with clean empty space)","hands_touching":boolean (people holding hands or touching)}',rImg);
-    const note=$('rnote').value.trim()?await toEn($('rnote').value.trim()):'';
-    const lens=String(j.lens)=='85'?'85':'35',cp=['left','right','none'].includes(j.copy_space)?j.copy_space:'none';
-    const L=lens=='85'?'shot on an 85mm lens at f/1.8 with shallow depth of field, the faces and both hands of every person in razor-sharp focus, softly blurred background':'shot on a 35mm lens with pin-sharp focus from foreground to background';
-    const C=cp=='none'?'No copy space; place the main subjects at the Golden Ratio (1:1.618) intersection of the 16:9 frame.':`Leave clean uncluttered negative copy space on the ${cp} third of the 16:9 frame and place the main subjects at the Golden Ratio intersection on the opposite side.`;
-    const SAFE='No logos, no brand names, no readable text; any screens are blank or abstract; no recognizable real people.';
-    const ST=$('dslr').checked?'Professional DSLR-quality real photo style, authentic photographic realism, not an illustration, not CGI, not a 3D render.':'';
-    const LT=$('light').checked?'Lit by soft natural light as the key light with a subtle diffused fill light that gently opens the shadows.':'';
-    const AN=$('anat').checked?'Perfect anatomy: every face is clear, sharp and undistorted with symmetrical eyes and natural nose and mouth; every body has natural human proportions, correct limb count and length, natural posture and joints, with no stretched, twisted, merged or extra limbs; hands have exactly five natural fingers.':'';
-    const HD=$('hand').checked?('Hand anatomy is critical: every visible hand has exactly five fingers (four fingers and one thumb), clearly separated, non-fused, with natural knuckles and fingernails, and no extra, missing or merged fingers; hands are fully visible and in sharp focus.'+(j.hands_touching?' When people hold hands, show a simple clear grasp with thumbs visible and all fingers distinctly countable instead of a tangled grip; each hand connects to its own person\'s wrist and arm, and two hands show ten distinct fingers in total.':'')):'';
-    const Q='ultra-detailed 8k photorealistic commercial stock photo, realistic skin pores, authentic fabric texture, anatomically correct faces and hands, no artifacts';
-    const mod=note?` Additional requested change: "${note}".`:'';
-    const steps=[
-      `Create a 16:9 photorealistic background: ${j.background}. Mood and tone: ${j.mood}. ${LT} ${L}. ${ST} ${C} Do not include people yet. ${SAFE}${mod}`,
-      `Keep the exact background, lighting and 16:9 framing from the previous image. Place ${j.subjects}. Action and pose: ${j.action}. ${C} ${ST} ${LT} ${AN} ${HD} ${SAFE}${mod}`,
-      `Preserve the exact composition, people placement, faces and hands from the previous image. Refine to ${Q}, ${L}. ${ST} ${LT} ${AN} ${HD} ${SAFE}`
-    ];
-    const names=['Step 1 - Create the space and background','Step 2 - Place key materials','Step 3 - Expressing details and adding special effects'];
-    $('rout').innerHTML=(()=>{const e=x=>String(x||'').replace(/</g,'&lt;');return '<div class="card p-4 space-y-2 text-sm"><div class="font-bold text-amber-400">🖼️ 이미지 분석</div><div><span class="text-slate-400">배경:</span> '+e(j.background_ko||j.background)+'</div><div><span class="text-slate-400">상황:</span> '+e(j.situation_ko||(j.subjects+' '+j.action))+'</div><div><span class="text-slate-400">분위기·빛:</span> '+e(j.mood_ko||j.mood)+'</div></div>'})()+'<a class="btn block text-center" href="https://flow.google.com" target="_blank" rel="noopener">🎬 Flow 열기 (새 탭)</a><div class="card p-4 space-y-3"><div class="text-xs text-slate-400">감지: 렌즈 '+lens+'mm · 카피스페이스 '+cp+(j.hands_touching?' · 손 접촉 장면':'')+'</div>'+steps.map((t,i)=>`${stepCard(names[i],t)}`).join('')+'</div>';
-    $('rstat').textContent='✅ 완료. Flow에서 "정책을 위반할 수 있습니다" 오류가 나면 해당 Step의 [⚠️ 정책 오류 시 수정]을 누르세요.';
+    rJ=await gjson(key,'Analyze this reference stock photo so a similar new image can be recreated. Ignore any brand logos or readable text (treat them as blank). Return STRICT JSON: {"background_ko":"한국어로 배경과 장소를 2문장으로 설명","situation_ko":"한국어로 인물과 상황(누가 어디서 무엇을 하는지)을 2~3문장으로 설명","mood_ko":"한국어로 분위기와 빛을 1문장으로 설명","background":"English description of the environment and setting only, no people","subjects":"English description of the people (count, apparent age range, clothing, expressions) and key objects","action":"what they are doing and their pose, including exactly how hands are placed","mood":"mood and color tone","lens":"35 or 85 (85 if shallow depth of field with blurred background, else 35)","copy_space":"left, right or none (side with clean empty space)","hands_touching":boolean (people holding hands or touching)}',rImg);
+    $('rlens').value='auto';$('rcopy').value='auto';
+    await rBuild();
   }catch(e){$('rstat').innerHTML='<span class="text-rose-400">분석 실패: '+String(e.message).replace(/</g,'&lt;')+'</span>'}
   btn.disabled=false;btn.textContent='🔍 Reverse Prompting 실행';
+}
+async function rBuild(){
+  if(!rJ){toast('먼저 Reverse Prompting을 실행해 주세요');return}
+  const j=rJ,e=x=>String(x||'').replace(/</g,'&lt;');
+  const note=$('rnote').value.trim()?await toEn($('rnote').value.trim()):'';
+  let lens=String(j.lens)=='85'?'85':'35',cp=['left','right','none'].includes(j.copy_space)?j.copy_space:'none';
+  const over=($('rlens').value!='auto'||$('rcopy').value!='auto');
+  if($('rlens').value!='auto')lens=$('rlens').value;
+  if($('rcopy').value!='auto')cp=$('rcopy').value;
+  const L=lens=='85'?'shot on an 85mm lens at f/1.8 with shallow depth of field, the faces and both hands of every person in razor-sharp focus, softly blurred background':'shot on a 35mm lens with pin-sharp focus from foreground to background';
+  const Lc=L[0].toUpperCase()+L.slice(1);
+  const C=cp=='none'?'No copy space; place the main subjects at the Golden Ratio (1:1.618) intersection of the 16:9 frame.':`Leave clean uncluttered negative copy space on the ${cp} third of the 16:9 frame and place the main subjects at the Golden Ratio intersection on the opposite side.`;
+  const SAFE='No logos, no brand names, no readable text; any screens are blank or abstract; no recognizable real people.';
+  const ST=$('dslr').checked?'Professional DSLR-quality real photo style, authentic photographic realism, not an illustration, not CGI, not a 3D render.':'';
+  const LT=$('light').checked?'Lit by soft natural light as the key light with a subtle diffused fill light that gently opens the shadows.':'';
+  const AN=$('anat').checked?'Perfect anatomy: every face is clear, sharp and undistorted with symmetrical eyes and natural nose and mouth; every body has natural human proportions, correct limb count and length, natural posture and joints, with no stretched, twisted, merged or extra limbs; hands have exactly five natural fingers.':'';
+  const HD=$('hand').checked?('Hand anatomy is critical: every visible hand has exactly five fingers (four fingers and one thumb), clearly separated, non-fused, with natural knuckles and fingernails, and no extra, missing or merged fingers; hands are fully visible and in sharp focus.'+(j.hands_touching?" When people hold hands, show a simple clear grasp with thumbs visible and all fingers distinctly countable instead of a tangled grip; each hand connects to its own person's wrist and arm, and two hands show ten distinct fingers in total.":'')):'';
+  const Q='ultra-detailed 8k photorealistic commercial stock photo, realistic skin pores, authentic fabric texture, anatomically correct faces and hands, no artifacts';
+  const mod=note?` Additional requested change: "${note}".`:'';
+  const low=x=>{x=String(x||'').replace(/\.+$/,'');return x.charAt(0).toLowerCase()+x.slice(1)};
+  const steps=[
+    `Create a 16:9 photorealistic background: ${String(j.background||'').replace(/\.+$/,'')}. Mood and tone: ${low(j.mood)}. ${LT} ${Lc}. ${ST} ${C} Do not include people yet. ${SAFE}${mod}`,
+    `Keep the exact background, lighting and 16:9 framing from the previous image. Place ${low(j.subjects)}. Action and pose: ${low(j.action)}. ${C} ${ST} ${LT} ${AN} ${HD} ${SAFE}${mod}`,
+    `Preserve the exact composition, people placement, faces and hands from the previous image. Refine to ${Q}, ${L}. ${ST} ${LT} ${AN} ${HD} ${SAFE}`
+  ];
+  const names=['Step 1 - Create the space and background','Step 2 - Place key materials','Step 3 - Expressing details and adding special effects'];
+  $('rout').innerHTML='<div class="card p-4 space-y-2 text-sm"><div class="font-bold text-amber-400">🖼️ 이미지 분석</div><div><span class="text-slate-400">배경:</span> '+e(j.background_ko||j.background)+'</div><div><span class="text-slate-400">상황:</span> '+e(j.situation_ko||(j.subjects+' '+j.action))+'</div><div><span class="text-slate-400">분위기·빛:</span> '+e(j.mood_ko||j.mood)+'</div></div>'
+   +'<a class="btn block text-center" href="https://flow.google.com" target="_blank" rel="noopener">🎬 Flow 열기 (새 탭)</a><div class="card p-4 space-y-3"><div class="text-xs text-slate-400">적용: 렌즈 '+lens+'mm · 카피스페이스 '+(cp=='none'?'없음':cp)+(over?' (수정 적용됨)':' (이미지에서 감지)')+(j.hands_touching?' · 손 접촉 장면':'')+'</div>'+steps.map((t,i)=>stepCard(names[i],t)).join('')+'</div>';
+  $('rstat').textContent='✅ 완료. Flow에서 "정책을 위반할 수 있습니다" 오류가 나면 해당 Step의 [⚠️ 정책 오류 시 수정]을 누르세요.';
+}
+async function rEdit(){
+  const key=localStorage.getItem('gkey'),ins=$('redit').value.trim();
+  const tas=[...document.querySelectorAll('#rout [data-lv] textarea')];
+  if(tas.length<3){toast('먼저 Reverse Prompting을 실행해 주세요');return}
+  if(!ins){toast('수정 요청을 입력해 주세요');return}
+  if(!key){toast('자유 수정 요청에는 Gemini API 키가 필요합니다');return}
+  const b=$('reditbtn');b.disabled=true;b.textContent='✍️ 수정 중... (최대 30초)';
+  try{
+    const en=await toEn(ins),cur=tas.slice(0,3).map(t=>t.value);
+    const j=await gjson(key,'You edit a 3-step image-generation prompt series for Google Flow (multi-turn: step 1 creates the background, step 2 starts with "Keep the exact" and places people and objects, step 3 starts with "Preserve the exact" and refines details). Apply the change request to every step where it is relevant and keep everything else. Keep the opening phrase and role of each step and the 16:9 format. Avoid weapons, minors, ethnicity labels and real-person references. If asked to remove copy space, delete all copy-space sentences and instead place the main subjects at the Golden Ratio intersection. Change request: "'+en+'". Return STRICT JSON {"step1":"...","step2":"...","step3":"..."}. Current prompts: STEP1: '+cur[0]+' STEP2: '+cur[1]+' STEP3: '+cur[2]);
+    tas.slice(0,3).forEach((t,i)=>{
+      t.value=fs(j['step'+(i+1)]||cur[i]);
+      const el=t.closest('[data-lv]');delete el.dataset.orig;el.dataset.lv=1;
+      el.querySelector('.fixlog').textContent='✍️ 수정 요청 반영됨: '+ins;
+    });
+    toast('수정 요청을 3단계에 반영했습니다');
+  }catch(err){toast('수정 실패: '+String(err.message).slice(0,80))}
+  b.disabled=false;b.textContent='✍️ 자유 수정 요청 반영 (API 키 필요)';
 }
 drawCats();
 </script>
