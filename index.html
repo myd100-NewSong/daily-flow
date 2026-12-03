@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Daily Flow Studio v0.1 — 현대 일상 스톡 프롬프트</title>
+<title>Daily Flow Studio v0.1.1 — 현대 일상 스톡 프롬프트</title>
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <style>
   body{background:#0e1419;color:#e6edf3;font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
@@ -18,7 +18,7 @@
 </head>
 <body>
 <header class="max-w-6xl mx-auto px-4 pt-5 flex items-center justify-between gap-3 flex-wrap">
-  <div><h1 class="text-xl font-bold">Daily Flow Studio <span class="text-amber-400 text-sm">v0.1</span></h1>
+  <div><h1 class="text-xl font-bold">Daily Flow Studio <span class="text-amber-400 text-sm">v0.1.1</span></h1>
   <p class="text-xs text-slate-400">현대 일상 어도비 스톡 · Google Flow 3단계 프롬프트</p></div>
   <div class="flex gap-2">
     <button class="btn2" onclick="tab(1)">프롬프트</button>
@@ -34,9 +34,18 @@
     <div><div class="text-sm font-bold mb-2">2. 세부 장면</div><div id="scenes" class="flex flex-wrap gap-2"></div></div>
     <div><label class="text-xs text-slate-400">내가 원하는 장면 (한글 가능, 영어로 자동 번역)</label>
       <textarea id="scene" rows="2" placeholder="예: 세 명의 동료가 회의실에서 노트북을 보며 웃고 있다"></textarea></div>
+    <div class="border border-dashed border-slate-600 rounded-xl p-3 space-y-2">
+      <label class="text-xs text-slate-400">📥 외부 프롬프트 붙여넣기 (미드저니 등 · 영어/한글)</label>
+      <textarea id="ext" rows="3" placeholder="예: a cozy cafe, two friends laughing, natural light --ar 16:9 --v 6.1"></textarea>
+      <div class="flex gap-2">
+        <button class="btn2" onclick="importExt()">⬇️ 장면으로 가져오기</button>
+        <button class="btn2" onclick="$('ext').value=''">지우기</button>
+      </div>
+      <div class="text-xs text-slate-500">--ar, --v, --style 등 미드저니 옵션과 이미지 주소는 자동으로 지웁니다. 가져온 뒤 위 장면 칸에서 수정할 수 있어요. 장면 칸이 비어 있으면 생성 시 이 내용을 바로 사용합니다.</div>
+    </div>
     <div class="grid grid-cols-2 gap-3">
       <div><label class="text-xs text-slate-400">인원</label>
-        <select id="ppl"><option value="one">1명</option><option value="two" selected>2명</option><option value="group">3~5명</option></select></div>
+        <select id="ppl"><option value="zero">0명 (인물 없음)</option><option value="one">1명</option><option value="two" selected>2명</option><option value="group">3~5명</option></select></div>
       <div><label class="text-xs text-slate-400">인물 설정 (선택)</label><input id="who" placeholder="예: 30대 한국인 여성과 남성"></div>
       <div><label class="text-xs text-slate-400">렌즈</label>
         <select id="lens"><option value="35">35mm 전체 선명</option><option value="85">85mm 얕은 심도</option></select></div>
@@ -45,8 +54,8 @@
     </div>
     <div class="space-y-1.5 text-sm">
       <label class="flex items-center gap-2"><input type="checkbox" id="dslr" checked style="width:auto"> DSLR 품질 · 리얼포토 스타일 <span class="text-xs text-slate-400">(기본 ON)</span></label>
-      <label class="flex items-center gap-2"><input type="checkbox" id="anat" checked style="width:auto"> 해부학 보정: 얼굴·몸 왜곡 방지 <span class="text-xs text-slate-400">(기본 ON)</span></label>
-      <label class="flex items-center gap-2"><input type="checkbox" id="hand" checked style="width:auto"> 손가락 개수 보정: 손잡기 등 두 사람 손 명확하게 <span class="text-xs text-slate-400">(기본 ON)</span></label>
+      <label class="flex items-center gap-2"><input type="checkbox" id="anat" checked style="width:auto"> 해부학 보정: 얼굴·몸 왜곡 방지 <span class="text-xs text-slate-400">(기본 ON · 0명이면 자동 제외)</span></label>
+      <label class="flex items-center gap-2"><input type="checkbox" id="hand" checked style="width:auto"> 손가락 개수 보정: 손잡기 등 두 사람 손 명확하게 <span class="text-xs text-slate-400">(기본 ON · 0명이면 자동 제외)</span></label>
       <label class="flex items-center gap-2"><input type="checkbox" id="fsafe" checked style="width:auto"> Flow 정책 필터 대비: 오탐 가능 단어 자동 순화 <span class="text-xs text-slate-400">(기본 ON)</span></label>
       <label class="flex items-center gap-2"><input type="checkbox" id="light" checked style="width:auto"> 자연광 + 보조광 <span class="text-xs text-slate-400">(기본 ON)</span></label>
     </div>
@@ -55,7 +64,7 @@
     <button class="btn2 w-full" id="metaBtn" onclick="makeMeta()">🏷️ 어도비 스톡 제목·키워드 생성</button>
   </section>
   <section class="lg:col-span-7 space-y-4" id="out">
-    <div class="card p-6 text-sm text-slate-400">주제를 고르고 생성하면 Cut 1(사람들이 있는 장면)과 Cut 2(손·사물 디테일)의 Flow 3단계 프롬프트가 여기에 나옵니다.</div>
+    <div class="card p-6 text-sm text-slate-400">주제를 고르고 생성하면 Cut 1(장면)과 Cut 2(디테일)의 Flow 3단계 프롬프트가 여기에 나옵니다.</div>
   </section>
   <section id="meta" class="hidden lg:col-span-12 card p-4 space-y-3"></section>
 </main>
@@ -119,31 +128,69 @@ async function toEn(t){
   try{const r=await fetch('https://api.mymemory.translated.net/get?langpair=ko|en&q='+encodeURIComponent(t));const d=await r.json();if(d.responseData.translatedText)return d.responseData.translatedText}catch(e){}
   toast('번역 서버 연결 실패: 한글 원문을 그대로 사용합니다');return t;
 }
+/* 외부 프롬프트(미드저니 등) 정리 */
+function cleanExt(t){
+  return String(t||'')
+    .replace(/https?:\/\/\S+/g,' ')
+    .replace(/\/imagine(\s+prompt)?\s*:?/ig,' ')
+    .replace(/(^|\s)(--|—|–)[a-z]+[\s\S]*$/i,' ')
+    .replace(/::\s*-?\d*\.?\d*/g,' ')
+    .replace(/[*_`]+/g,' ')
+    .replace(/\s+/g,' ').replace(/[\s,;]+$/,'').trim();
+}
+function importExt(){
+  const raw=$('ext').value.trim();
+  if(!raw){toast('외부 프롬프트를 먼저 붙여넣어 주세요');return}
+  const t=cleanExt(raw);
+  if(!t){toast('가져올 문장이 없습니다');return}
+  $('scene').value=t;$('scene').rows=4;
+  if(/\b(no|without)\s+(people|persons?|humans?)\b/i.test(raw)||/\bempty (room|space|scene)\b/i.test(t)){$('ppl').value='zero'}
+  toast('장면 칸에 넣었습니다. 필요하면 수정 후 생성하세요');
+}
 async function generate(){
   const c=CATS[ci],btn=$('gen');
-  const raw=$('scene').value.trim()||c.s[0];
+  const raw=$('scene').value.trim()||cleanExt($('ext').value)||c.s[0];
+  const n=$('ppl').value,zero=n=='zero';
   btn.disabled=true;btn.textContent='🌐 번역 중...';
-  const sc=await toEn(raw),who=$('who').value.trim()?await toEn($('who').value.trim()):'';
+  const sc=await toEn(raw),who=(!zero&&$('who').value.trim())?await toEn($('who').value.trim()):'';
   btn.disabled=false;btn.textContent='✨ 3단계 프롬프트 생성';
-  const n=$('ppl').value,lens=$('lens').value,cp=$('copy').value;
-  const people={one:'one person',two:'two people',group:'a small group of three to five people'}[n];
+  const lens=$('lens').value,cp=$('copy').value;
+  const people={zero:'no people',one:'one person',two:'two people',group:'a small group of three to five people'}[n];
   const desc=(who?who+', ':'')+'fictional people with natural diverse features, candid relaxed expressions';
-  const L=lens=='85'?'shot on an 85mm lens at f/1.8 with shallow depth of field, the faces and both hands of every person in razor-sharp focus, softly blurred background':'shot on a 35mm lens with pin-sharp focus from foreground to background';
+  const L=lens=='85'
+    ?(zero?'shot on an 85mm lens at f/1.8 with shallow depth of field, the key objects in razor-sharp focus, softly blurred background':'shot on an 85mm lens at f/1.8 with shallow depth of field, the faces and both hands of every person in razor-sharp focus, softly blurred background')
+    :'shot on a 35mm lens with pin-sharp focus from foreground to background';
+  const Lc=L[0].toUpperCase()+L.slice(1);
   const C=cp=='none'?'No copy space; place the main subjects at the Golden Ratio (1:1.618) intersection of the 16:9 frame.':`Leave clean uncluttered negative copy space on the ${cp} third of the 16:9 frame and place the main subjects at the Golden Ratio intersection on the opposite side.`;
   const ST=$('dslr').checked?'Professional DSLR-quality real photo style, authentic photographic realism, not an illustration, not CGI, not a 3D render.':'';
   const LT=$('light').checked?'Lit by soft natural light as the key light with a subtle diffused fill light that gently opens the shadows.':'';
-  const AN=$('anat').checked?'Perfect anatomy: every face is clear, sharp and undistorted with symmetrical eyes and natural nose and mouth; every body has natural human proportions, correct limb count and length, natural posture and joints, with no stretched, twisted, merged or extra limbs; hands have exactly five natural fingers.':'';
-  const touch=n!='one'||/hand|hold|clasp|shake|hug|embrace|holding|touch|together/i.test(sc);
-  const HD=$('hand').checked?('Hand anatomy is critical: every visible hand has exactly five fingers (four fingers and one thumb) with clearly separated, correctly proportioned, non-fused fingers, natural knuckles and fingernails, and no extra, missing, merged or bent-backward fingers; hands are fully visible, in sharp focus and never cropped or hidden.'+(touch?' When two people touch or hold hands, show a simple clear grasp (for example one hand gently holding the other with thumbs visible and all fingers distinctly countable, or palms clasped with fingers neatly aligned) instead of a tangled interlaced grip; each hand must clearly connect to its own wrist and arm of the correct person, and two hands together show ten distinct fingers in total.':'')):'';
-  const SAFE='No logos, no brand names, no readable text; any screens are blank or abstract; no recognizable real people.';
-  const Q='ultra-detailed 8k photorealistic commercial stock photo, realistic skin pores, authentic fabric texture, natural hands with exactly five fingers, anatomically correct faces and hands, no artifacts';
-  const cuts=[
+  const AN=(!zero&&$('anat').checked)?'Perfect anatomy: every face is clear, sharp and undistorted with symmetrical eyes and natural nose and mouth; every body has natural human proportions, correct limb count and length, natural posture and joints, with no stretched, twisted, merged or extra limbs; hands have exactly five natural fingers.':'';
+  const touch=!zero&&(n!='one'||/hand|hold|clasp|shake|hug|embrace|holding|touch|together/i.test(sc));
+  const HD=(!zero&&$('hand').checked)?('Hand anatomy is critical: every visible hand has exactly five fingers (four fingers and one thumb) with clearly separated, correctly proportioned, non-fused fingers, natural knuckles and fingernails, and no extra, missing, merged or bent-backward fingers; hands are fully visible, in sharp focus and never cropped or hidden.'+(touch?' When two people touch or hold hands, show a simple clear grasp (for example one hand gently holding the other with thumbs visible and all fingers distinctly countable, or palms clasped with fingers neatly aligned) instead of a tangled interlaced grip; each hand must clearly connect to its own wrist and arm of the correct person, and two hands together show ten distinct fingers in total.':'')):'';
+  const SAFE=zero
+    ?'No logos, no brand names, no readable text; any screens are blank or abstract; no people, hands or body parts anywhere in the frame.'
+    :'No logos, no brand names, no readable text; any screens are blank or abstract; no recognizable real people.';
+  const Q=zero
+    ?'ultra-detailed 8k photorealistic commercial stock photo, authentic material textures, no artifacts'
+    :'ultra-detailed 8k photorealistic commercial stock photo, realistic skin pores, authentic fabric texture, natural hands with exactly five fingers, anatomically correct faces and hands, no artifacts';
+  const NP=zero?'There are no people, hands or body parts in the image.':'Do not include people yet.';
+  const NP2=zero?'There are no people, hands or body parts in the image.':'No people yet.';
+  const cuts=zero?[
+   {t:'Cut 1 · 인물 없는 장면',s:[
+    `Create a 16:9 photorealistic background of ${c.bg}, suited to this scene: "${sc}". ${LT} ${Lc}. ${ST} ${C} ${NP} ${SAFE}`,
+    `Keep the exact background, lighting and 16:9 framing from the previous image. Place the key objects and props that tell the scene: "${sc}", arranged naturally. ${C} ${ST} ${LT} ${SAFE}`,
+    `Preserve the exact composition and object placement from the previous image, and the scene "${sc}". Refine to ${Q}, ${L}. ${ST} ${LT} ${SAFE}`]},
+   {t:'Cut 2 · 사물 디테일',s:[
+    `Create a 16:9 photorealistic close-range background matching ${c.bg}, framed for a detail shot of: "${sc}". ${LT} ${Lc}. ${ST} ${C} ${NP2} ${SAFE}`,
+    `Keep the exact background tone, lighting and 16:9 framing from the previous image. Place a close-up of the key objects that tell the story of: "${sc}", arranged naturally. ${C} ${ST} ${LT} ${SAFE}`,
+    `Preserve the exact composition and objects from the previous image. Refine to ${Q}, ${L}. ${ST} ${LT} ${SAFE}`]}
+  ]:[
    {t:'Cut 1 · '+people+' in the scene',s:[
-    `Create a 16:9 photorealistic background of ${c.bg}, suited to this scene: "${sc}". ${LT} ${L[0].toUpperCase()+L.slice(1)}. ${ST} ${C} Do not include people yet. ${SAFE}`,
+    `Create a 16:9 photorealistic background of ${c.bg}, suited to this scene: "${sc}". ${LT} ${Lc}. ${ST} ${C} ${NP} ${SAFE}`,
     `Keep the exact background, lighting and 16:9 framing from the previous image. Place ${people} (${desc}) in the scene: "${sc}". ${C} Faces and hands must be anatomically clear and natural. ${ST} ${LT} ${AN} ${HD} ${SAFE}`,
     `Preserve the exact composition, people placement, faces and hands from the previous image, and the scene "${sc}". Refine to ${Q}, ${L}. ${ST} ${LT} ${AN} ${HD} ${SAFE}`]},
    {t:'Cut 2 · 손·사물 디테일',s:[
-    `Create a 16:9 photorealistic close-range background matching ${c.bg}, framed for a detail shot of: "${sc}". ${LT} ${L[0].toUpperCase()+L.slice(1)}. ${ST} ${C} No people yet. ${SAFE}`,
+    `Create a 16:9 photorealistic close-range background matching ${c.bg}, framed for a detail shot of: "${sc}". ${LT} ${Lc}. ${ST} ${C} ${NP2} ${SAFE}`,
     `Keep the exact background tone, lighting and 16:9 framing from the previous image. Place a close-up of the hands and key objects performing the action of: "${sc}", with natural five-finger hands. ${C} ${ST} ${LT} ${AN} ${HD} ${SAFE}`,
     `Preserve the exact composition, hand anatomy and objects from the previous image. Refine to ${Q}, ${L}. ${ST} ${LT} ${AN} ${HD} ${SAFE}`]}
   ];
@@ -274,10 +321,10 @@ function fitTitle(t){
 async function makeMeta(){
   const btn=$('metaBtn'),key=localStorage.getItem('gkey');
   btn.disabled=true;btn.textContent='🏷️ 생성 중...';
-  const sc=await toEn($('scene').value.trim()||CATS[ci].s[0]);
-  const who=$('who').value.trim()?await toEn($('who').value.trim()):'';
-  const n=$('ppl').value,cp=$('copy').value;
-  const pk={one:['one person','alone'],two:['two people','couple of people'],group:['group of people','small group']}[n];
+  const n=$('ppl').value,cp=$('copy').value,zero=n=='zero';
+  const sc=await toEn($('scene').value.trim()||cleanExt($('ext').value)||CATS[ci].s[0]);
+  const who=(!zero&&$('who').value.trim())?await toEn($('who').value.trim()):'';
+  const pk={zero:['no people','empty'],one:['one person','alone'],two:['two people','couple of people'],group:['group of people','small group']}[n];
   let title='',kws=[],mode='규칙 기반(API 키 없음)';
   if(key){
     try{
@@ -288,7 +335,7 @@ async function makeMeta(){
   if(!title){
     title=sc;
     const words=sc.toLowerCase().replace(/[^a-z ]/g,' ').split(' ').filter(w=>w.length>2&&!STOP.has(w));
-    kws=[...pk,...words.slice(0,6),...CK[ci].split(',').slice(0,4),...(cp=='none'?[]:['copy space']),'indoors','natural light','lifestyle','adult','real life','candid','happy','daylight',...CK[ci].split(',').slice(4),...words.slice(6),'horizontal','modern','photography','people'];
+    kws=[...pk,...words.slice(0,6),...CK[ci].split(',').slice(0,4),...(cp=='none'?[]:['copy space']),'indoors','natural light','lifestyle',...(zero?['still life','no people']:['adult','real life','candid','happy']),'daylight',...CK[ci].split(',').slice(4),...words.slice(6),'horizontal','modern','photography',...(zero?[]:['people'])];
   }
   title=fitTitle(title);
   const c=cleanKw(kws);
